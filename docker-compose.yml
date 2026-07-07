@@ -1,0 +1,59 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-ticket}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-ticket}
+      POSTGRES_DB: ${DB_NAME:-ticket_tracker}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ticket} -d ${DB_NAME:-ticket_tracker}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Development SMTP sink. Captures verification emails and shows them at
+  # http://localhost:8025. For a real relay (e.g. relay1.dataart.com) point the
+  # SMTP_* variables in .env at it instead.
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-ticket}
+      DB_PASSWORD: ${DB_PASSWORD:-ticket}
+      DB_NAME: ${DB_NAME:-ticket_tracker}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-Ticket Tracker <no-reply@ticket-tracker.local>}
+      VERIFICATION_TOKEN_TTL_HOURS: ${VERIFICATION_TOKEN_TTL_HOURS:-24}
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-8080}:80"
+
+volumes:
+  db_data:
